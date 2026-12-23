@@ -9,6 +9,7 @@
         :title="hintTitle"
       >
         <template v-if="maxKwh !== undefined && maxKwh <= 0">Mengenlimit erreicht</template>
+        <template v-else-if="powerKw > 0 && energy.kwh <= 0">Keine günstigen Zeitfenster</template>
         <template v-else-if="powerKw > 0">
           {{ energy.capped ? '' : 'bis zu ' }}≈ {{ formatFixed(energy.kwh, 0) }} kWh bis {{ untilLabel }}{{ energy.capped ? ' (Mengenlimit)' : '' }}
         </template>
@@ -44,7 +45,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useMqttStore } from '@/stores/mqtt-store'
 import { eurPerWhToCtPerKwh, formatFixed } from '@/utils/format'
 import { chargeableEnergy, stepLimit } from '@/utils/priceEnergy'
@@ -59,13 +60,17 @@ const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
 
 const mqttStore = useMqttStore()
 
+const now = ref(Date.now())
+const ticker = setInterval(() => (now.value = Date.now()), 60_000)
+onBeforeUnmount(() => clearInterval(ticker))
+
 const series = computed(() =>
   Object.entries(mqttStore.electricityPrices)
     .map(([timestamp, price]) => ({ x: Number(timestamp) * 1000, y: eurPerWhToCtPerKwh(price) }))
     .sort((a, b) => a.x - b.x),
 )
 const energy = computed(() =>
-  chargeableEnergy(series.value, props.modelValue, props.powerKw, Date.now(), props.maxKwh),
+  chargeableEnergy(series.value, props.modelValue, props.powerKw, now.value, props.maxKwh),
 )
 const hintTitle = computed(() =>
   props.maxKwh === undefined
@@ -75,8 +80,8 @@ const hintTitle = computed(() =>
 const untilLabel = computed(() =>
   new Date(energy.value.until).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }),
 )
-const lower = computed(() => stepLimit(series.value, props.modelValue, -1, Date.now()))
-const higher = computed(() => stepLimit(series.value, props.modelValue, 1, Date.now()))
+const lower = computed(() => stepLimit(series.value, props.modelValue, -1, now.value))
+const higher = computed(() => stepLimit(series.value, props.modelValue, 1, now.value))
 </script>
 
 <style scoped>
