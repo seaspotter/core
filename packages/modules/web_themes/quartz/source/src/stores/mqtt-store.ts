@@ -59,6 +59,7 @@ export interface ChargePointConnectedVehicleConfig {
 export interface ChargePointConfig {
   name: string
   template: number
+  connected_phases?: number
 }
 
 export interface Limit {
@@ -671,6 +672,10 @@ export const useMqttStore = defineStore('mqtt', () => {
 
   function chargePointConfig(id: number): ChargePointConfig | undefined {
     return getValue.value<ChargePointConfig | undefined>(`openWB/chargepoint/${id}/config`, undefined)
+  }
+  /** Phases the hardware is wired for; the backend charges a cheap slot with up to this many. */
+  function chargePointConnectedPhases(id: number): number {
+    return chargePointConfig(id)?.connected_phases ?? 3
   }
   function chargePointName(id: number): string {
     return chargePointConfig(id)?.name ?? `Ladepunkt ${id}`
@@ -1419,6 +1424,7 @@ export const useMqttStore = defineStore('mqtt', () => {
     unsubscribeLiveSeries,
     chargePointIds,
     chargePointName,
+    chargePointConnectedPhases,
     chargePointPlugState,
     chargePointChargeState,
     chargePointPower,

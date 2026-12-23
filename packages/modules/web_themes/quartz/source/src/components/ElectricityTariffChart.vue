@@ -29,10 +29,11 @@ import { useMqttStore } from '@/stores/mqtt-store'
 import { getCssColor, hexToRgba } from '@/utils/color'
 import { eurPerWhToCtPerKwh, formatMaxDecimals } from '@/utils/format'
 import { priceRuns } from '@/utils/priceRuns'
+import { roundUpToStep } from '@/utils/priceEnergy'
 
 Chart.register(annotationPlugin)
 
-/** The price threshold in ct/kWh; clicking the chart sets it to the clicked slot's price. */
+/** The price threshold in ct/kWh; clicking the chart sets it to the clicked slot's price, rounded up to 0.1 ct so that slot stays allowed. */
 const props = defineProps<{ modelValue?: number }>()
 const emit = defineEmits<{ 'update:modelValue': [value: number] }>()
 
@@ -105,6 +106,6 @@ function onClick(event: MouseEvent): void {
   const elements = chart.getElementsAtEventForMode(event, 'index', { intersect: false }, true)
   if (elements.length === 0) return
   const point = points.value[elements[0].index]
-  if (point) emit('update:modelValue', Math.round(point.y * 10) / 10)
+  if (point) emit('update:modelValue', roundUpToStep(point.y))
 }
 </script>

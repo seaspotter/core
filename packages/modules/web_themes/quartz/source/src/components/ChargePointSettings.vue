@@ -158,6 +158,13 @@
               :model-value="eurPerWhToCtPerKwh(eco.max_price)"
               @update="(v) => setField('chargemode.eco_charging.max_price', ctPerKwhToEurPerWh(v))"
             />
+            <EcoPriceHint
+              :model-value="eurPerWhToCtPerKwh(eco.max_price)"
+              :power-kw="ecoPowerKw"
+              :max-kwh="ecoMaxKwh"
+              :soc-limited="eco.limit.selected === 'soc'"
+              @update:model-value="(v) => setField('chargemode.eco_charging.max_price', ctPerKwhToEurPerWh(v))"
+            />
             <ElectricityTariffChart
               :model-value="eurPerWhToCtPerKwh(eco.max_price)"
               @update:model-value="(v) => setField('chargemode.eco_charging.max_price', ctPerKwhToEurPerWh(v))"
@@ -206,7 +213,7 @@
 import { computed } from 'vue'
 import { useChargePointCaps } from '@/composables/useChargePointCaps'
 import { useMqttStore, type Limit } from '@/stores/mqtt-store'
-import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh } from '@/utils/format'
+import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToKw } from '@/utils/format'
 import { chargeModes, phaseOptions, phaseOptionsWithAuto } from '@/utils/chargeModes'
 import FieldDcPower from './FieldDcPower.vue'
 import BaseModal from './BaseModal.vue'
@@ -216,6 +223,7 @@ import LimitFields from './LimitFields.vue'
 import ScheduledChargingPlans from './ScheduledChargingPlans.vue'
 import TimeChargingPlans from './TimeChargingPlans.vue'
 import ElectricityTariffChart from './ElectricityTariffChart.vue'
+import EcoPriceHint from './EcoPriceHint.vue'
 import ToggleRow from './ToggleRow.vue'
 
 const props = defineProps<{ chargePointId: number; modelValue: boolean }>()
@@ -259,6 +267,20 @@ const eco = computed(
       phases_to_use: 3,
       limit: DEFAULT_LIMIT,
     },
+)
+
+// power in a cheap slot: the backend charges with the eco current on all phases the hardware is wired for
+const ecoPowerKw = computed(() =>
+  acChargingEnabled.value
+    ? (eco.value.current * 230 * mqttStore.chargePointConnectedPhases(props.chargePointId)) / 1000
+    : dcAmpsToKw(eco.value.dc_current),
+)
+
+// what the amount limit still allows in this session
+const ecoMaxKwh = computed(() =>
+  eco.value.limit.selected === 'amount'
+    ? Math.max(0, eco.value.limit.amount / 1000 - mqttStore.chargePointEnergyChargedPlugged(props.chargePointId))
+    : undefined,
 )
 
 function setField(path: string, value: unknown): void {
