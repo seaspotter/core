@@ -101,7 +101,7 @@
         :key="`${theme}-${mode}-${consumptionBelowZero}`"
         :data="chartData"
         :options="chartOptions"
-        :plugins="[nowLabelPlugin]"
+        :plugins="chartPlugins"
       />
       <p
         v-else-if="mode === 'day' && dayDenied"
@@ -214,6 +214,7 @@ onUnmounted(() => {
 
 // Chart.js options are JS, not CSS, so the narrow layout needs a viewport check here
 const isNarrow = ref(window.innerWidth < 640)
+const touchOnly = typeof window.matchMedia === 'function' && window.matchMedia('(hover: none)').matches
 function updateIsNarrow(): void {
   isNarrow.value = window.innerWidth < 640
 }
@@ -238,6 +239,36 @@ const nowLabelPlugin: Plugin<'line'> = {
     ctx.restore()
   },
 }
+
+// touch screens have no "leave": the tooltip a tap opened closes with the next touch (a tap then opens it anew) or after a few seconds
+const TOOLTIP_TOUCH_MS = 6000
+const tooltipTimers = new WeakMap<Chart, ReturnType<typeof setTimeout>>()
+const tooltipTouchListeners = new WeakMap<Chart, () => void>()
+function hideTooltip(chart: Chart): void {
+  clearTimeout(tooltipTimers.get(chart))
+  chart.setActiveElements([])
+  chart.tooltip?.setActiveElements([], { x: 0, y: 0 })
+  chart.update('none')
+}
+const tapTooltipPlugin: Plugin<'line'> = {
+  id: 'tapTooltip',
+  afterInit(chart) {
+    const onTouch = () => hideTooltip(chart)
+    document.addEventListener('pointerdown', onTouch)
+    tooltipTouchListeners.set(chart, onTouch)
+  },
+  afterEvent(chart, args) {
+    if (args.event.type !== 'click') return
+    clearTimeout(tooltipTimers.get(chart))
+    tooltipTimers.set(chart, setTimeout(() => hideTooltip(chart), TOOLTIP_TOUCH_MS))
+  },
+  afterDestroy(chart) {
+    clearTimeout(tooltipTimers.get(chart))
+    const onTouch = tooltipTouchListeners.get(chart)
+    if (onTouch) document.removeEventListener('pointerdown', onTouch)
+  },
+}
+const chartPlugins = touchOnly ? [nowLabelPlugin, tapTooltipPlugin] : [nowLabelPlugin]
 
 const props = defineProps<{ theme: string }>()
 
@@ -530,6 +561,8 @@ const chartOptions = computed<ChartOptions<'line'>>(() => {
     animation: false,
     layout: { padding: { top: 20 } },
     interaction: { mode: 'index', intersect: false },
+    // on a touch screen the tooltip would open whenever a finger scrolls over the chart: only a tap shows it
+    ...(touchOnly ? { events: ['click' as const] } : {}),
     plugins: {
       legend: { display: false },
       tooltip: {

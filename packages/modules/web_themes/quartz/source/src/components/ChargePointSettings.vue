@@ -161,8 +161,11 @@
             <EcoPriceHint
               :model-value="eurPerWhToCtPerKwh(eco.max_price)"
               :power-kw="ecoPowerKw"
-              :max-kwh="ecoMaxKwh"
-              :soc-limited="eco.limit.selected === 'soc'"
+              :max-kwh="ecoCap?.kwh"
+              :cap-label="ecoCap?.reason === 'soc' ? 'SoC-Limit' : 'Mengenlimit'"
+              :soc-percent-per-kwh="ecoSocPerKwh"
+              :soc="vehicleSoc"
+              :soc-limited="eco.limit.selected === 'soc' && ecoCap?.reason !== 'soc'"
               @update:model-value="(v) => setField('chargemode.eco_charging.max_price', ctPerKwhToEurPerWh(v))"
             />
             <ElectricityTariffChart
@@ -210,7 +213,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import { useChargePointCaps } from '@/composables/useChargePointCaps'
 import { useMqttStore, type Limit } from '@/stores/mqtt-store'
 import { eurPerWhToCtPerKwh, ctPerKwhToEurPerWh, dcAmpsToKw } from '@/utils/format'
@@ -230,6 +233,8 @@ const props = defineProps<{ chargePointId: number; modelValue: boolean }>()
 defineEmits<{ 'update:modelValue': [value: boolean] }>()
 
 const mqttStore = useMqttStore()
+onMounted(() => mqttStore.subscribeEvTemplates())
+onUnmounted(() => mqttStore.unsubscribeEvTemplates())
 const { acChargingEnabled, dcChargingEnabled, dcMaxPower, socAvailable } = useChargePointCaps(() => props.chargePointId)
 
 const name = computed(() => mqttStore.chargePointName(props.chargePointId))
@@ -276,12 +281,21 @@ const ecoPowerKw = computed(() =>
     : dcAmpsToKw(eco.value.dc_current),
 )
 
-// what the amount limit still allows in this session
-const ecoMaxKwh = computed(() =>
-  eco.value.limit.selected === 'amount'
-    ? Math.max(0, eco.value.limit.amount / 1000 - mqttStore.chargePointEnergyChargedPlugged(props.chargePointId))
-    : undefined,
-)
+const ecoSocPerKwh = computed(() => mqttStore.chargePointSocPercentPerKwh(props.chargePointId))
+const vehicleSoc = computed(() => mqttStore.chargePointConnectedVehicleSoc(props.chargePointId)?.soc)
+
+// what the amount or SoC limit still allows in this session (the smaller one), and which of them it is
+const ecoCap = computed<{ kwh: number; reason: 'amount' | 'soc' } | undefined>(() => {
+  const limit = eco.value.limit
+  if (limit.selected === 'amount') {
+    const kwh = limit.amount / 1000 - mqttStore.chargePointEnergyChargedPlugged(props.chargePointId)
+    return { kwh: Math.max(0, kwh), reason: 'amount' }
+  }
+  if (limit.selected === 'soc' && ecoSocPerKwh.value !== undefined && vehicleSoc.value !== undefined) {
+    return { kwh: Math.max(0, (limit.soc - vehicleSoc.value) / ecoSocPerKwh.value), reason: 'soc' }
+  }
+  return undefined
+})
 
 function setField(path: string, value: unknown): void {
   mqttStore.setChargePointChargeTemplateField(props.chargePointId, path, value)

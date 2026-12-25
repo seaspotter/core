@@ -792,6 +792,24 @@ export const useMqttStore = defineStore('mqtt', () => {
       undefined,
     )
   }
+  /** Percent of SoC one kWh drawn from the charge point adds to the connected vehicle; undefined while the vehicle template is unknown (not subscribed, or a role that may not read templates). */
+  function chargePointSocPercentPerKwh(id: number): number | undefined {
+    const templateId = chargePointConnectedVehicleConfig(id)?.ev_template
+    if (templateId === undefined) return undefined
+    const template = getValue.value<{ battery_capacity?: number; efficiency?: number } | undefined>(
+      `openWB/vehicle/template/ev_template/${templateId}`,
+      undefined,
+    )
+    if (!template?.battery_capacity || template.battery_capacity <= 0) return undefined
+    // same conversion as the scheduled charging in the core: the battery receives efficiency % of what the charge point delivers
+    return ((template.efficiency ?? 100) / 100 / (template.battery_capacity / 1000)) * 100
+  }
+  function subscribeEvTemplates(): void {
+    subscribe('openWB/vehicle/template/ev_template/+')
+  }
+  function unsubscribeEvTemplates(): void {
+    unsubscribe('openWB/vehicle/template/ev_template/+')
+  }
   /** Whether the connected vehicle (not the hardware) can do bidi/V2H. */
   function chargePointConnectedVehicleBidiCapable(id: number): boolean {
     return chargePointConnectedVehicleConfig(id)?.bidi ?? false
@@ -1451,6 +1469,9 @@ export const useMqttStore = defineStore('mqtt', () => {
     chargePointConnectedVehicleInfo,
     setChargePointConnectedVehicle,
     chargePointConnectedVehicleSoc,
+    chargePointSocPercentPerKwh,
+    subscribeEvTemplates,
+    unsubscribeEvTemplates,
     chargePointConnectedVehicleSocType,
     chargePointConnectedVehicleBidiCapable,
     bidiChargePointPresent,
