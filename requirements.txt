@@ -33,3 +33,4 @@ pye3dc==0.9.3
 py3rijndael==0.3.3
 tzlocal==5.3.1
 websocket-client==1.9.0
+xknx==4.2.0
