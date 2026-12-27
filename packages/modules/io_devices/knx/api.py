@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import logging
-import time
 from typing import Dict, List, Optional, Set
 
 from modules.common.abstract_device import DeviceDescriptor
@@ -11,8 +10,6 @@ from modules.io_devices.knx.config import Knx, KnxConfiguration, PIN_NAME_PATTER
 
 log = logging.getLogger(__name__)
 
-# Nach dem Start liegt noch kein Status vor. Auf die ersten Leseanfragen wird einmalig gewartet.
-FIRST_READ_WAIT_SECONDS = 2
 READ_BACK_DELAY_SECONDS = 1
 
 
@@ -37,12 +34,7 @@ def check_configuration(configuration: KnxConfiguration) -> None:
 
 def create_io(config: Knx):
     tunnel: Optional[KnxTunnel] = None
-    first_read = True
     warned: Set[str] = set()
-
-    def status_addresses() -> Dict[str, str]:
-        return {entry["name"]: entry["status_ga"]
-                for entry in config.configuration.inputs + config.configuration.outputs}
 
     def shutdown() -> None:
         nonlocal tunnel
@@ -51,9 +43,8 @@ def create_io(config: Knx):
             tunnel = None
 
     def initializer() -> None:
-        nonlocal tunnel, first_read
+        nonlocal tunnel
         shutdown()
-        first_read = True
         warned.clear()
         check_configuration(config.configuration)
         if config.configuration.host:
@@ -86,16 +77,7 @@ def create_io(config: Knx):
         return result
 
     def read() -> IoState:
-        nonlocal first_read
         active = get_tunnel()
-        if first_read:
-            first_read = False
-            missing = [ga for ga in set(status_addresses().values()) if active.value(ga) is None]
-            active.request_read(missing)
-            deadline = time.monotonic() + FIRST_READ_WAIT_SECONDS
-            while missing and time.monotonic() < deadline:
-                time.sleep(0.1)
-                missing = [ga for ga in missing if active.value(ga) is None]
         return IoState(digital_input=read_status(active, config.configuration.inputs) or None,
                        digital_output=read_status(active, config.configuration.outputs) or None)
 

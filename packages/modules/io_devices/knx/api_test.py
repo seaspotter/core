@@ -50,7 +50,6 @@ def configuration(host: Optional[str] = "192.168.0.20") -> KnxConfiguration:
 def fake_environment(monkeypatch):
     FakeTunnel.instances = []
     monkeypatch.setattr(api, "KnxTunnel", FakeTunnel)
-    monkeypatch.setattr(api, "FIRST_READ_WAIT_SECONDS", 0)
     monkeypatch.setattr("modules.io_devices.knx.config.Pub", Mock())
     monkeypatch.setattr("modules.common.configurable_io.Pub", Mock())
     monkeypatch.setattr("modules.common.configurable_io.store.get_io_value_store", Mock())
@@ -88,16 +87,13 @@ def test_read_returns_known_status():
     assert io.io_state.digital_output == {"Wallbox": False, "Boiler": True}
 
 
-def test_read_requests_missing_status_once_and_skips_unknown_pins():
+def test_read_skips_pins_without_status():
     io = create(configuration())
     tunnel = FakeTunnel.instances[0]
     tunnel.values = {"1/1/1": True}
 
     io.read()
-    io.read()
 
-    assert len(tunnel.read_requests) == 1
-    assert sorted(tunnel.read_requests[0][0]) == ["2/1/2", "2/1/4"]
     assert io.io_state.digital_input == {"EVU": True}
     assert io.io_state.digital_output is None
 
